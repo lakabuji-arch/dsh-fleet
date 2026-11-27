@@ -11,24 +11,21 @@
         # workstream, rotated by registration order.
         leadRoutes: []
         # The two reviewers. Different models keep their blind spots from
-        # overlapping; an empty list inherits the level-1 model.
-        reviewRoutes:
-          # 2026-11-27：网关实际只有 glm-5.3-flash 可用（deepseek-flash 返回
-          # model_not_found，见 1127-live-verify 现场记录）。等有第二个健康模型再拆开。
-          - provider: company
-            model: glm-5.3-flash
-          - provider: company
-            model: glm-5.3-flash
-        # 注意：光写这里不生效于「模型未授权」的情况 —— 还要在
-        # 设置 → Plugins → Subagent 的「允许子代理选择的模型」里放开，
-        # 否则子代理会报 route is not allowed for this Session。
+        # overlapping; an empty list inherits the level-1 model. Fill in the
+        # model(s) your account can reach, e.g. one entry per angle:
+        #   - provider: company
+        #     model: <your-model>
+        # Two different models give a true cross-model review; same model twice
+        # still runs both angles (requireDistinctReviewers controls the rule).
+        reviewRoutes: []
+        # Note: setting routes here is not enough for an "unauthorized model" —
+        # also allow the model under Settings → Plugins → Subagent → "models the
+        # subagent may choose", otherwise it fails with "route is not allowed".
         # Level-2 executors. Empty inherits the lead's model. This is the tier
         # that should run the small / experimental model.
-        executorRoutes:
-          # 同因：deepseek-flash 不可用，执行者也指到 glm-5.3-flash。
-          - provider: company
-            model: glm-5.3-flash
-        # 改这三个 route 列表后必须重启 DSH：bundle 补丁在启动时读取。
+        executorRoutes: []
+        # Changing these route lists requires a DSH restart: bundle patches are
+        # read at startup.
         # unanimous: both angles must pass. any-blocking: only a blocker fails.
         policy: unanimous
         # Keep workstream concurrency plus reviewer concurrency at or below the

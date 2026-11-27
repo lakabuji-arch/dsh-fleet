@@ -83,14 +83,19 @@ L2 的完整上下文留在 L2，L1 只拿摘要；L1 的完整计划留在 L1�
 |---|---|---|
 | `subagentProvider` | `spawn` | 子代理后端 |
 | `leadRoutes` | `[]` | L1 用模型，按工作流顺序轮转；空则继承 L0 |
-| `reviewRoutes` | `[]` | 两个审核的模型，按角度顺序分配；空则继承 L1 |
+| `reviewRoutes` | `[]` | 两个审校的模型，按角度顺序分配；空则继承 L1 |
 | `executorRoutes` | `[]` | **L2 执行者**用模型，按步骤顺序轮转；空则继承 L1。最底层跑小模型就配这里 |
+| `requireDistinctReviewers` | `false` | 为 `true` 且两位审校是同一模型时，把该步判定降为 fail；`false` 则同一模型仍跑两个角度 |
 | `policy` | `unanimous` | 两票全过 / 只拦 blocker |
 | `maxConcurrentWorkstreams` | `4` | 同时跑的工作流上限 |
-| `maxConcurrentReviewers` | `6` | 审核并发上限 |
-| `reviewTimeoutMs` | `900000` | 单个审核超时 |
-| `maxFindings` | `6` | 每个审核回传的 finding 上限 |
+| `maxConcurrentReviewers` | `6` | 审校并发上限；`cordis.patch.yml` 示例下调到 4，与 workstream 之和 ≤ 8 |
+| `reviewTimeoutMs` | `900000` | 单个审校超时（ms） |
+| `toolTimeoutMs` | `1200000` | 单个 L1/L2 工具调用超时（ms） |
+| `executionTimeoutMs` | `1800000` | 单个执行步骤总时限（ms） |
+| `maxFindings` | `6` | 每个审校回传的 finding 上限 |
 | `maxStepAttempts` | `3` | 同一步骤最多派发几次；超了自动标 blocked 并拒绝再派 |
+| `startRetryAttempts` | `3` | 启动子代理失败后的重试次数（1..8），由 `startRetryDelayMs` 控制退避 |
+| `startRetryDelayMs` | `1000` | 启动重试的基准退避（ms），每次 ×(attempt+1)；钳制 100..30000 |
 | `requirePlanApproval` | `false` | 开工前先把工作流清单给你确认 |
 | `usageMaxSessions` | `40` | `fleet_usage` 最多回放多少个会话日志 |
 | `probeTimeoutMs` | `60000` | `fleet_check_models` 单模型探针超时 |
