@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Fleet">
+  <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="24" y="8" width="16" height="10" rx="3"/>
+    <rect x="6" y="44" width="16" height="10" rx="3"/>
+    <rect x="24" y="44" width="16" height="10" rx="3"/>
+    <rect x="42" y="44" width="16" height="10" rx="3"/>
+    <path d="M32 18v10"/>
+    <path d="M14 44V34h36v10"/>
+    <path d="M32 34v10"/>
+  </g>
+</svg>

@@ -1,0 +1,17 @@
+# Dependencies
+node_modules/
+
+# Session / runtime scratch left in the plugin folder
+.dsh/
+work/
+logs/
+artifacts/
+records/
+
+# npm / build
+*.tgz
+*.log
+
+# OS
+.DS_Store
+Thumbs.db

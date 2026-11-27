@@ -1,0 +1,27 @@
+{
+  "name": "dsh-fleet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Three-level work hierarchy: the root session plans and reports, level-1 leads own a repair plan, level-2 agents execute and review.",
+  "exports": {
+    ".": "./index.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

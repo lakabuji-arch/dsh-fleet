@@ -1,0 +1,52 @@
+# Mount the three-level hierarchy into this profile.
+#
+# Tools are level-scoped by the session header's delegationDepth, so the root
+# session never sees the workstream tools and level-2 agents see none of them.
+- insert:
+    - id: fleet
+      name: 'dsh-fleet'
+      config:
+        subagentProvider: spawn
+        # Level-1 leads. Empty inherits the root session's model; one entry per
+        # workstream, rotated by registration order.
+        leadRoutes: []
+        # The two reviewers. Different models keep their blind spots from
+        # overlapping; an empty list inherits the level-1 model.
+        reviewRoutes:
+          # 2026-11-27：网关实际只有 glm-5.3-flash 可用（deepseek-flash 返回
+          # model_not_found，见 1127-live-verify 现场记录）。等有第二个健康模型再拆开。
+          - provider: company
+            model: glm-5.3-flash
+          - provider: company
+            model: glm-5.3-flash
+        # 注意：光写这里不生效于「模型未授权」的情况 —— 还要在
+        # 设置 → Plugins → Subagent 的「允许子代理选择的模型」里放开，
+        # 否则子代理会报 route is not allowed for this Session。
+        # Level-2 executors. Empty inherits the lead's model. This is the tier
+        # that should run the small / experimental model.
+        executorRoutes:
+          # 同因：deepseek-flash 不可用，执行者也指到 glm-5.3-flash。
+          - provider: company
+            model: glm-5.3-flash
+        # 改这三个 route 列表后必须重启 DSH：bundle 补丁在启动时读取。
+        # unanimous: both angles must pass. any-blocking: only a blocker fails.
+        policy: unanimous
+        # Keep workstream concurrency plus reviewer concurrency at or below the
+        # @deepseek-ai/dsh-subagent maxActiveSubagents budget (default 8).
+        maxConcurrentWorkstreams: 4
+        maxConcurrentReviewers: 4
+        reviewTimeoutMs: 900000
+        maxFindings: 6
+        toolTimeoutMs: 1200000
+        # Dispatch waits for the executor and hands the report back in the tool
+        # result. Leave this false: an idle subagent is not reliably woken, so
+        # the async path can strand a step in "executed" forever.
+        asyncExecution: false
+        executionTimeoutMs: 1800000
+        # How many times one step may be dispatched without a pass before it is
+        # parked as blocked instead of burning reviewers on the same approach.
+        maxStepAttempts: 3
+        # Show the workstream list for approval before anything is dispatched.
+        requirePlanApproval: false
+        # fleet_usage replays at most this many session logs.
+        usageMaxSessions: 40
