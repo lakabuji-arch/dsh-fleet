@@ -112,6 +112,17 @@ L2 的完整上下文留在 L2，L1 只拿摘要；L1 的完整计划留在 L1�
 
 ## 安装
 
+仓库地址：`https://github.com/lakabuji-arch/dsh-fleet`
+
+从源码安装（推荐，其他机器通用）：
+
+```
+git clone https://github.com/lakabuji-arch/dsh-fleet
+plugin_manager install_bundle  →  target: <clone 出来的 dsh-fleet 目录>
+```
+
+本机（正在 dsh-fleet 目录里开发）也可以直接：
+
 ```
 plugin_manager install_bundle  →  target: D:\prj\dsh\dsh-fleet
 ```
