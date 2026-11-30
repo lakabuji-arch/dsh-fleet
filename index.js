@@ -1384,8 +1384,8 @@ function apply(ctx, rawConfig) {
    * Probe one model with a minimal real request.
    *
    * The authorization list alone cannot catch a gateway that answers 404 or
-   * reports no channel, which is exactly how glm-5.3 failed in practice, so a
-   * real child is started and asked for one word.
+   * reports no channel, which is exactly how an entry model may fail in
+   * practice, so a real child is started and asked for one word.
    */
   async function probeModel(exec, route) {
     const started = Date.now()

@@ -363,10 +363,10 @@ test('usage is summed per model and per role, including finished sessions', asyn
     },
   })
   const logs = {
-    'root-1': [message('company', 'deepseek-flash', 100, 20)],
-    'child-1': [message('company', 'glm-5.3', 400, 50), message('company', 'glm-5.3', 100, 10)],
-    'child-2': [message('company', 'deepseek-flash', 50, 5)],
-    'child-3': [message('company', 'glm-5.3', 300, 30)],
+    'root-1': [message('company', 'model-dead', 100, 20)],
+    'child-1': [message('company', 'model-broken', 400, 50), message('company', 'model-broken', 100, 10)],
+    'child-2': [message('company', 'model-dead', 50, 5)],
+    'child-3': [message('company', 'model-broken', 300, 30)],
   }
   const sessionQuery = {
     async readSession(id) {
@@ -389,8 +389,8 @@ test('usage is summed per model and per role, including finished sessions', asyn
   assert.equal(review.reviews.length, 2)
 
   const usage = await fake.tools.get('fleet_usage').execute({}, exec(rootAgent))
-  const glm = usage.models.find(row => row.model === 'company/glm-5.3')
-  const flash = usage.models.find(row => row.model === 'company/deepseek-flash')
+  const glm = usage.models.find(row => row.model === 'company/model-broken')
+  const flash = usage.models.find(row => row.model === 'company/model-dead')
   assert.equal(glm.calls, 3)
   assert.equal(glm.total, 450 + 110 + 330)
   assert.equal(flash.total, 120 + 55)
@@ -662,10 +662,10 @@ test('model check probes each authorized model and applies the chosen routes', a
   const picks = []
   const fake = fakeContext(workspace, {
     authorizedModels: [
-      { provider: 'company', model: 'glm-5.3-flash' },
-      { provider: 'company', model: 'glm-5.3' },
+      { provider: 'company', model: 'model-1' },
+      { provider: 'company', model: 'model-broken' },
     ],
-    brokenModels: ['glm-5.3'],
+    brokenModels: ['model-broken'],
     questions: {
       async ask(request) {
         const question = request.questions[0]
@@ -682,20 +682,20 @@ test('model check probes each authorized model and applies the chosen routes', a
   const check = await fake.tools.get('fleet_check_models').execute({}, exec(rootAgent))
 
   assert.equal(fake.probeCount(), 2, 'one real probe per authorized model')
-  const broken = check.candidates.find(candidate => candidate.model === 'company/glm-5.3')
+  const broken = check.candidates.find(candidate => candidate.model === 'company/model-broken')
   assert.match(broken.probe, /404/, 'the gateway failure is surfaced, not swallowed')
-  const healthy = check.candidates.find(candidate => candidate.model === 'company/glm-5.3-flash')
+  const healthy = check.candidates.find(candidate => candidate.model === 'company/model-1')
   assert.equal(healthy.probe, 'ok')
 
   // Only healthy models were offered, one question per tier (lead, executor,
   // reviewer A, reviewer B).
   assert.equal(picks.length, 4)
   for (const pick of picks) {
-    assert.ok(pick.options.every(label => !label.includes('glm-5.3"')), 'broken models are not offered')
+    assert.ok(pick.options.every(label => !label.includes('model-broken"')), 'broken models are not offered')
   }
-  assert.equal(check.applied.lead, 'company/glm-5.3-flash')
-  assert.equal(check.applied.executor, 'company/glm-5.3-flash')
-  assert.equal(check.applied.reviewer, 'company/glm-5.3-flash')
+  assert.equal(check.applied.lead, 'company/model-1')
+  assert.equal(check.applied.executor, 'company/model-1')
+  assert.equal(check.applied.reviewer, 'company/model-1')
 
   // The assignment is live: a dispatch now starts on the chosen route.
   await fake.tools.get('fleet_plan').execute({ goal: 'g', workstreams: [{ id: 'w1', title: 'W1', brief: 'b' }] }, exec(rootAgent))
@@ -703,7 +703,7 @@ test('model check probes each authorized model and applies the chosen routes', a
   const lead = leadAgent('child-1')
   await fake.tools.get('work_plan').execute({ steps: [STEP] }, exec(lead))
   const dispatched = await fake.tools.get('task_dispatch').execute({ stepId: 's1' }, exec(lead))
-  assert.equal(dispatched.model, 'company/glm-5.3-flash')
+  assert.equal(dispatched.model, 'company/model-1')
 })
 
 test('model check reads allowed models off the real Volatile config.allowedModels', async (t) => {
@@ -715,11 +715,11 @@ test('model check reads allowed models off the real Volatile config.allowedModel
     // The real SubagentModelSelectionConfig exposes the list as a cordis
     // Volatile on config.allowedModels, NOT as authorizedModels().
     allowedModels: [
-      { provider: 'company', model: 'glm-5.3-flash' },
-      { provider: 'company', model: 'DeepSeek-V4-Flash-Vision-Exp' },
-      { provider: 'company', model: 'deepseek-flash' },
+      { provider: 'company', model: 'model-1' },
+      { provider: 'company', model: 'model-2' },
+      { provider: 'company', model: 'model-dead' },
     ],
-    brokenModels: ['deepseek-flash'],
+    brokenModels: ['model-dead'],
     questions: {
       async ask(request) {
         const question = request.questions[0]
@@ -735,25 +735,25 @@ test('model check reads allowed models off the real Volatile config.allowedModel
   // Every configured model is probed, not just the ones in a route list.
   assert.equal(fake.probeCount(), 3, 'one probe per allowed model')
   assert.equal(check.candidates.length, 3)
-  const vision = check.candidates.find(candidate => candidate.model === 'company/DeepSeek-V4-Flash-Vision-Exp')
+  const vision = check.candidates.find(candidate => candidate.model === 'company/model-2')
   assert.equal(vision.probe, 'ok', 'the configured model is probed and healthy')
   assert.ok(Number.isInteger(vision.latencyMs), 'per-model latency is part of the detail table')
-  const flash = check.candidates.find(candidate => candidate.model === 'company/glm-5.3-flash')
+  const flash = check.candidates.find(candidate => candidate.model === 'company/model-1')
   assert.equal(flash.probe, 'ok')
-  const dead = check.candidates.find(candidate => candidate.model === 'company/deepseek-flash')
+  const dead = check.candidates.find(candidate => candidate.model === 'company/model-dead')
   assert.match(dead.probe, /404/, 'an unavailable configured model is surfaced, not silently dropped')
 
   // All three were offered as candidates before filtering to healthy ones.
   assert.equal(picks.length, 4, 'lead, executor and two reviewer seats')
   for (const pick of picks) {
-    assert.ok(pick.options.some(label => label.includes('glm-5.3-flash')), 'glm-5.3-flash is offered')
-    assert.ok(pick.options.some(label => label.includes('Vision-Exp')), 'Vision-Exp is offered')
-    assert.ok(!pick.options.some(label => label.includes('deepseek-flash')), 'dead model is not offered')
+    assert.ok(pick.options.some(label => label.includes('model-1')), 'model-1 is offered')
+    assert.ok(pick.options.some(label => label.includes('model-2')), 'model-2 is offered')
+    assert.ok(!pick.options.some(label => label.includes('model-dead')), 'dead model is not offered')
   }
   // The render shows the per-model table, not just the summary count.
   const rendered = fake.tools.get('fleet_check_models').output.render({}, check)
   const renderedText = Array.isArray(rendered) ? rendered.map(block => block.text ?? '').join('\n') : String(rendered)
-  assert.match(renderedText, /Vision-Exp/, 'the detail table is rendered, not swallowed')
+  assert.match(renderedText, /model-2/, 'the detail table is rendered, not swallowed')
 })
 
 test('reviewer seats can take different models so cross-model review works', async (t) => {
@@ -761,15 +761,15 @@ test('reviewer seats can take different models so cross-model review works', asy
   t.after(async () => { await rm(workspace, { recursive: true, force: true }) })
 
   const answers = {
-    'route-一级负责人 lead': 'company/glm-5.3-flash',
-    'route-二级执行者 executor': 'company/DeepSeek-V4-Flash-Vision-Exp',
-    'route-审核员A（角度一）': 'company/glm-5.3-flash',
-    'route-审核员B（角度二）': 'company/DeepSeek-V4-Flash-Vision-Exp',
+    'route-一级负责人 lead': 'company/model-1',
+    'route-二级执行者 executor': 'company/model-2',
+    'route-审核员A（角度一）': 'company/model-1',
+    'route-审核员B（角度二）': 'company/model-2',
   }
   const fake = fakeContext(workspace, {
     allowedModels: [
-      { provider: 'company', model: 'glm-5.3-flash' },
-      { provider: 'company', model: 'DeepSeek-V4-Flash-Vision-Exp' },
+      { provider: 'company', model: 'model-1' },
+      { provider: 'company', model: 'model-2' },
     ],
     questions: {
       async ask(request) {
@@ -782,9 +782,9 @@ test('reviewer seats can take different models so cross-model review works', asy
   apply(fake.ctx, {})
   const check = await fake.tools.get('fleet_check_models').execute({}, exec(rootAgent))
 
-  assert.equal(check.applied.reviewerA, 'company/glm-5.3-flash')
-  assert.equal(check.applied.reviewerB, 'company/DeepSeek-V4-Flash-Vision-Exp')
-  assert.match(check.applied.reviewer, /glm-5\.3-flash \+ company\/DeepSeek-V4-Flash-Vision-Exp/)
+  assert.equal(check.applied.reviewerA, 'company/model-1')
+  assert.equal(check.applied.reviewerB, 'company/model-2')
+  assert.match(check.applied.reviewer, /model-1 \+ company\/model-2/)
 
   // The split must reach the actual reviewers, not just the applied record.
   await fake.tools.get('fleet_plan').execute({ goal: 'g', workstreams: [{ id: 'w1', title: 'W1', brief: 'b' }] }, exec(rootAgent))
@@ -794,8 +794,8 @@ test('reviewer seats can take different models so cross-model review works', asy
   const review = await fake.tools.get('pair_review').execute({ stepId: 's1', summary: 'executor delivered the check' }, exec(lead))
   assert.equal(review.reviews.length, 2)
   const models = review.reviews.map(r => r.model)
-  assert.ok(models.includes('company/glm-5.3-flash'), 'reviewer A runs the first model')
-  assert.ok(models.includes('company/DeepSeek-V4-Flash-Vision-Exp'), 'reviewer B runs the second model')
+  assert.ok(models.includes('company/model-1'), 'reviewer A runs the first model')
+  assert.ok(models.includes('company/model-2'), 'reviewer B runs the second model')
 })
 
 test('the persisted snapshot records step status for the next process', async (t) => {

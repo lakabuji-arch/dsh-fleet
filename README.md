@@ -129,7 +129,7 @@ plugin_manager install_bundle  →  target: <clone 出来的 dsh-fleet 目录>
 本机（正在 dsh-fleet 目录里开发）也可以直接：
 
 ```
-plugin_manager install_bundle  →  target: D:\prj\dsh\dsh-fleet
+plugin_manager install_bundle  →  target: <你的 dsh-fleet 目录>
 ```
 
 装完必须验证的第一件事：在 L0 里 `cordis_inspect_query` 看工具列表，确认 `fleet_*` 在、`work_*` 不在；派一个 L1 后再看那个子代理会话，确认反过来。
