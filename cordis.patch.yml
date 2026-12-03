@@ -11,7 +11,7 @@
         # workstream, rotated by registration order.
         # Every route below is also in the Subagent allow-list, otherwise the
         # spawn fails with "route is not allowed".
-                leadRoutes: []
+        leadRoutes: []
         # The two reviewers. Different models keep their blind spots from
         # overlapping; an empty list inherits the level-1 model. Fill in the
         # model(s) your account can reach, e.g. one entry per angle:
@@ -19,13 +19,13 @@
         #     model: <your-model>
         # Two different models give a true cross-model review; same model twice
         # still runs both angles (requireDistinctReviewers controls the rule).
-                reviewRoutes: []
+        reviewRoutes: []
         # Note: setting routes here is not enough for an "unauthorized model" —
         # also allow the model under Settings → Plugins → Subagent → "models the
         # subagent may choose", otherwise it fails with "route is not allowed".
         # Level-2 executors. Empty inherits the lead's model. This is the tier
         # that should run the small / experimental model.
-                executorRoutes: []
+        executorRoutes: []
         # Changing these route lists requires a DSH restart: bundle patches are
         # read at startup.
         # unanimous: both angles must pass. any-blocking: only a blocker fails.
