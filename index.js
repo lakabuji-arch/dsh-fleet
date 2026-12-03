@@ -23,7 +23,7 @@ const name = 'dsh-fleet'
 /** How much of an executor report is kept on the step. */
 const SUMMARY_LIMIT = 8_000
 
-import { mkdir, readFile, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 /** Hard dependencies: without the subagent seam there is no fleet. */
@@ -864,6 +864,65 @@ function renderLedgerMarkdown(fleet, now = new Date()) {
   }
   return `${lines.join('\n').trimEnd()}\n`
 }
+/**
+ * Rewrite `<dir>/index.md` from the fleet snapshots beside it.
+ *
+ * The per-fleet documents stay one file each; this index is the single place
+ * that lists them, newest first, so a project with many runs still has one
+ * entry point. It is rebuilt from the directory every time, so a deleted or
+ * renamed snapshot cannot leave a stale row behind.
+ */
+async function rebuildIndex(dir) {
+  let names = []
+  try {
+    names = await readdir(dir)
+  } catch {
+    return
+  }
+  const rows = []
+  for (const name of names) {
+    if (!name.endsWith('.json')) continue
+    let data
+    try {
+      data = JSON.parse(await readFile(join(dir, name), 'utf8'))
+    } catch {
+      continue
+    }
+    let info
+    try {
+      info = await stat(join(dir, name))
+    } catch {
+      continue
+    }
+    const workstreams = Array.isArray(data?.workstreams) ? data.workstreams : []
+    const done = workstreams.filter(item => item?.status === 'done').length
+    rows.push({
+      name,
+      doc: name.replace(/\.json$/, '.md'),
+      goal: markdownCell(data?.goal || '(no goal)', 80),
+      fleetId: String(data?.fleetId ?? ''),
+      total: workstreams.length,
+      done,
+      updated: info.mtime,
+    })
+  }
+  rows.sort((left, right) => right.updated - left.updated)
+  const lines = ['# Fleet 台账索引', '',
+    '> 由 dsh-fleet 生成：扫描本目录的快照按更新时间倒序。每个 fleet 的详情在它自己的 md 里，本文件只做入口。', '']
+  if (rows.length === 0) lines.push('（还没有 fleet 记录）')
+  else {
+    lines.push('| 更新时间 | 目标 | 工作流 | 详情 |', '|---|---|---|---|')
+    for (const row of rows.slice(0, 40)) {
+      lines.push(`| ${new Date(row.updated).toISOString()} | ${row.goal} | ${row.done}/${row.total} 完成 | [\`${row.fleetId || row.name}\`](./${row.doc}) |`)
+    }
+    if (rows.length > 40) lines.push('', `（仅显示最近 40 条，共 ${rows.length} 条）`)
+  }
+  try {
+    await writeFile(join(dir, 'index.md'), `${lines.join('\n').trimEnd()}\n`, 'utf8')
+  } catch {
+    // An index that cannot be written costs nothing; the detail files remain.
+  }
+}
 function apply(ctx, rawConfig) {
   const config = normalizeConfig(rawConfig)
   // Two independent semaphores: workstream-lead starts and reviewer starts each
@@ -957,6 +1016,7 @@ function apply(ctx, rawConfig) {
         writeFile(path, body, 'utf8'),
         writeFile(docPath, doc, 'utf8'),
       ]))
+      .then(() => rebuildIndex(dir))
       .catch(() => {})
     writeQueues.set(path, next)
     return next
@@ -1800,6 +1860,10 @@ function apply(ctx, rawConfig) {
       const doneSteps = rows.reduce((sum, row) => sum + row.done, 0)
       const awaitingSteps = rows.reduce((sum, row) => sum + row.awaiting, 0)
       const running = rows.filter(row => row.activity === 'running').map(row => row.id)
+      // A lead finishing is not a fleet tool call, so the ledger document is
+      // refreshed here: reading status is also the moment the projection is
+      // brought up to date.
+      if (listed) await persist(exec.agent, fleet)
 
       return {
         goal: fleet.goal,
@@ -2555,6 +2619,7 @@ function nameChild(ctx, childId, agent, title) {
 export { apply, inject, name }
 export const _internal = {
   renderLedgerMarkdown,
+  rebuildIndex,
   childLabel,
   stampNow,
   angleProblem,
