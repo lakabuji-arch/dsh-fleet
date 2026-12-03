@@ -125,6 +125,12 @@ const FLEET_PLAN_SCHEMA = {
 }
 
 /** Result shape of fleet_dispatch. */
+/** Whether this process already probed and pinned the tier models. */
+let modelsConfirmed = false
+
+/** Last probe result, quoted back when a dispatch is refused. */
+let lastProbeSummary = ''
+
 const FLEET_DISPATCH_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -811,6 +817,53 @@ Report at most ${maxFindings} findings, worst first. Return \`pass\` only when y
  * @param ctx - Host plugin context.
  * @param rawConfig - the row config, normalized here rather than by a schema.
  */
+/** Collapse one value into a Markdown table cell. */
+function markdownCell(value, max = 80) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim()
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/**
+ * Render the whole ledger as one maintained document.
+ *
+ * The ledger is the source of truth and this is a projection: every state
+ * change rewrites the file from scratch, so a re-run replaces its section
+ * instead of appending a second copy.
+ */
+function renderLedgerMarkdown(fleet, now = new Date()) {
+  const workstreams = [...fleet.workstreams.values()]
+  const steps = workstreams.flatMap(workstream => [...workstream.steps.values()])
+  const done = steps.filter(step => step.status === 'done').length
+  const running = workstreams.filter(workstream => workstream.status === 'running').length
+  const lines = []
+  lines.push(`# ${markdownCell(fleet.goal || 'Fleet', 160)}`, '')
+  lines.push('> 由 dsh-fleet 从台账整体生成：每次状态变化覆盖写入，不追加。手工修改会在下一次状态变化时被覆盖。', '')
+  lines.push(`- fleet：\`${fleet.fleetId}\` · 根会话：\`${fleet.rootId}\` · 更新：${now.toISOString()}`)
+  lines.push(`- 进度：${done}/${steps.length} 步完成 · ${running} 个工作流进行中`)
+  lines.push('', '## 工作流', '', '| 工作流 | 状态 | 步骤 | 判定 | 备注 |', '|---|---|---|---|---|')
+  for (const workstream of workstreams) {
+    const own = [...workstream.steps.values()]
+    const ownDone = own.filter(step => step.status === 'done').length
+    lines.push(`| ${markdownCell(workstream.title)} (\`${workstream.id}\`) | ${markdownCell(workstream.status, 20)} | ${ownDone}/${own.length} | ${markdownCell(workstream.verdict || '—', 40)} | ${markdownCell(workstream.note || '—')} |`)
+  }
+  lines.push('', '## 明细', '')
+  for (const workstream of workstreams) {
+    lines.push(`### ${markdownCell(workstream.title, 120)} — ${markdownCell(workstream.status, 20)}`, '')
+    const own = [...workstream.steps.values()]
+    if (own.length > 0) {
+      lines.push('| 步骤 | 状态 | 尝试 | 摘要 |', '|---|---|---|---|')
+      for (const step of own) {
+        lines.push(`| ${markdownCell(step.title)} (\`${step.id}\`) | ${markdownCell(step.status, 20)} | ${Number(step.attempts ?? 0)} | ${markdownCell(step.summary || '—', 140)} |`)
+      }
+      lines.push('')
+    }
+    const facts = [`冲突：${Number(workstream.conflicts ?? 0)}`]
+    if (workstream.modelDiversity) facts.push(`模型多样性：${markdownCell(workstream.modelDiversity, 20)}`)
+    if (workstream.conflictCheck) facts.push(`冲突核查：${markdownCell(workstream.conflictCheck, 20)}`)
+    lines.push(facts.join(' · '), '')
+  }
+  return `${lines.join('\n').trimEnd()}\n`
+}
 function apply(ctx, rawConfig) {
   const config = normalizeConfig(rawConfig)
   // Two independent semaphores: workstream-lead starts and reviewer starts each
@@ -894,11 +947,16 @@ function apply(ctx, rawConfig) {
     const dir = stateDirOf(agent)
     if (dir === undefined) return Promise.resolve()
     const path = join(dir, `${fleet.rootId}.json`)
+    const docPath = join(dir, `${fleet.rootId}.md`)
     const body = JSON.stringify(serializeFleet(fleet), null, 2)
+    const doc = renderLedgerMarkdown(fleet)
     const previous = writeQueues.get(path) ?? Promise.resolve()
     const next = previous
       .then(() => mkdir(dir, { recursive: true }))
-      .then(() => writeFile(path, body, 'utf8'))
+      .then(() => Promise.all([
+        writeFile(path, body, 'utf8'),
+        writeFile(docPath, doc, 'utf8'),
+      ]))
       .catch(() => {})
     writeQueues.set(path, next)
     return next
@@ -1077,6 +1135,9 @@ function apply(ctx, rawConfig) {
     async execute(args, exec) {
       if (exec.agent === undefined) throw new Error('fleet_dispatch requires a calling agent')
       if (levelOf(exec.agent) !== 0) throw new Error('fleet_dispatch is a root-session tool')
+      if (!modelsConfirmed) {
+        throw new Error(`fleet_dispatch: 本会话还没确认模型${lastProbeSummary === '' ? '' : `（上次探测：${lastProbeSummary}）`}。批量任务走 fleet 前先调用 fleet_check_models，探测并把 lead / executor / reviewer 的模型定下来，再派活。`)
+      }
       const input = args !== null && typeof args === 'object' ? args : {}
       const workstreamId = firstString(input.workstreamId)
       const fleet = await fleetFor(exec.agent)
@@ -1097,7 +1158,7 @@ function apply(ctx, rawConfig) {
       try {
         started = await workstreamLimiter.run(() => startWithRetry(() => ctx.subagents.startActivation({
           provider: config.subagentProvider,
-          label: `${workstream.title}`,
+          label: childLabel(ctx, exec.agent, `${workstream.title}`),
           prompt: text(workstreamPrompt({ goal: fleet.goal, workstream })),
           parent: exec.agent,
           signal: exec.signal,
@@ -1112,6 +1173,7 @@ function apply(ctx, rawConfig) {
       }
 
       workstream.childId = String(started.childId)
+      nameChild(ctx, started.childId, exec.agent, workstream.title)
       touch(workstream, 'running')
       workstream.note = ''
       await persist(exec.agent, fleet)
@@ -1535,6 +1597,7 @@ function apply(ctx, rawConfig) {
       const summary = probe
         ? `${healthy.length}/${candidates.length} model(s) answered a real probe`
         : `${candidates.length} authorized model(s), not probed`
+      lastProbeSummary = summary
 
       const current = {
         lead: config.leadRoutes.length > 0 ? `${config.leadRoutes[0].provider}/${config.leadRoutes[0].model}` : '',
@@ -1565,6 +1628,7 @@ function apply(ctx, rawConfig) {
         const seatB = picks[3] ?? picks[2]
         if (seatA !== undefined) { config.reviewRoutes[0] = seatA; applied.reviewerA = `${seatA.provider}/${seatA.model}` }
         if (seatB !== undefined) { config.reviewRoutes[1] = seatB; applied.reviewerB = `${seatB.provider}/${seatB.model}` }
+        modelsConfirmed = true
         applied.reviewer = applied.reviewerA === applied.reviewerB
           ? applied.reviewerA
           : `${applied.reviewerA} + ${applied.reviewerB}`
@@ -1575,7 +1639,9 @@ function apply(ctx, rawConfig) {
         candidates,
         applied,
         note: probe
-          ? 'Assignments apply to this fleet in memory and reset on Host restart; the static configuration is unchanged.'
+          ? healthy.length === 0
+            ? 'Every probe failed: no route can serve a subagent right now, so dispatch stays blocked. Fix the provider, then run this tool again.'
+            : 'Assignments apply to this fleet in memory and reset on Host restart; the static configuration is unchanged.'
           : 'Not probed: pass probe:true (default) to send a real request per model.',
       }
     },
@@ -1942,7 +2008,7 @@ ${firstString(input.extra) === '' ? '' : `\n## Extra context for this attempt\n$
       try {
         started = await startWithRetry(() => ctx.subagents.startActivation({
           provider: config.subagentProvider,
-          label: `${workstream.title}·${step.title}`,
+          label: childLabel(ctx, exec.agent, `${workstream.title}·${step.title}`),
           prompt: text(prompt),
           parent: exec.agent,
           signal: exec.signal,
@@ -1960,6 +2026,7 @@ ${firstString(input.extra) === '' ? '' : `\n## Extra context for this attempt\n$
       }
 
       step.childId = String(started.childId)
+      nameChild(ctx, started.childId, exec.agent, `${workstream.title}·${step.title}`)
       step.status = 'running'
       step.attempts = (step.attempts ?? 0) + 1
       touch(workstream, 'running')
@@ -2090,7 +2157,7 @@ ${firstString(input.extra) === '' ? '' : `\n## Extra context for this attempt\n$
     try {
       started = await reviewerLimiter.run(() => startWithRetry(() => ctx.subagents.startActivation({
         provider: config.subagentProvider,
-        label: `${labelBase}·审${index === 0 ? 'A' : 'B'}-${angle.name}`,
+        label: childLabel(ctx, exec.agent, `${labelBase}·审${index === 0 ? 'A' : 'B'}-${angle.name}`),
         prompt: text(reviewerPrompt({ ...context, angle, subject, maxFindings: config.maxFindings })),
         parent: exec.agent,
         signal: exec.signal,
@@ -2104,6 +2171,7 @@ ${firstString(input.extra) === '' ? '' : `\n## Extra context for this attempt\n$
     }
 
     record.childId = String(started.childId)
+    nameChild(ctx, started.childId, exec.agent, `${labelBase}·审${index === 0 ? 'A' : 'B'}-${angle.name}`)
     try {
       const raced = await raceWithTimeout(started.result, config.reviewTimeoutMs)
       if (raced.timedOut === true) {
@@ -2443,8 +2511,52 @@ You do not edit files or run the work yourself. If a step needs something you ca
   }, 'fleet: level-scoped prompt sections')
 }
 
+/** `MMDD` for the local day, matching the session title convention. */
+function stampNow() {
+  const date = new Date()
+  return `${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Prefix a child label with the root session's `MMDD-任务名`, so every subagent
+ * of one root sorts together in the catalog. A root title outside the
+ * convention leaves the label untouched.
+ */
+function childLabel(ctx, agent, label) {
+  let rootTitle = ''
+  try {
+    rootTitle = String(ctx.get('sessionTitle')?.get(agent?.session)?.title ?? '')
+  } catch {
+    rootTitle = ''
+  }
+  const match = /^\d{3,4}\s*[-－—–]\s*(.+)$/.exec(rootTitle.trim())
+  if (match === null) return label
+  return `${stampNow()}-${match[1].trim()}·${label}`
+}
+
+/**
+ * Pin a freshly started child's title to the root naming convention. The
+ * provider's fallback title comes from the first prompt ("You are the level-1
+ * lead"), so a rename is the only way the catalog shows `MMDD-任务名·…`.
+ */
+function nameChild(ctx, childId, agent, title) {
+  const sessions = ctx.get('sessions')
+  const titles = ctx.get('sessionTitle')
+  if (sessions === undefined || titles === undefined) return
+  const session = sessions.get?.(String(childId))
+  if (session === undefined || session === null) return
+  try {
+    titles.rename(session, childLabel(ctx, agent, title))
+  } catch {
+    // A title that cannot be pinned leaves the provider's own title in place.
+  }
+}
+
 export { apply, inject, name }
 export const _internal = {
+  renderLedgerMarkdown,
+  childLabel,
+  stampNow,
   angleProblem,
   anglesProblem,
   workstreamProblem,

@@ -9,7 +9,11 @@
         subagentProvider: spawn
         # Level-1 leads. Empty inherits the root session's model; one entry per
         # workstream, rotated by registration order.
-        leadRoutes: []
+        # Every route below is also in the Subagent allow-list, otherwise the
+        # spawn fails with "route is not allowed".
+        leadRoutes:
+          - provider: company
+            model: DeepSeek-V4-Flash-Vision-Exp
         # The two reviewers. Different models keep their blind spots from
         # overlapping; an empty list inherits the level-1 model. Fill in the
         # model(s) your account can reach, e.g. one entry per angle:
@@ -17,13 +21,19 @@
         #     model: <your-model>
         # Two different models give a true cross-model review; same model twice
         # still runs both angles (requireDistinctReviewers controls the rule).
-        reviewRoutes: []
+        reviewRoutes:
+          - provider: company
+            model: glm-5.3-flash
+          - provider: company
+            model: DeepSeek-V4-Flash-Vision-Exp
         # Note: setting routes here is not enough for an "unauthorized model" —
         # also allow the model under Settings → Plugins → Subagent → "models the
         # subagent may choose", otherwise it fails with "route is not allowed".
         # Level-2 executors. Empty inherits the lead's model. This is the tier
         # that should run the small / experimental model.
-        executorRoutes: []
+        executorRoutes:
+          - provider: company
+            model: deepseek-flash
         # Changing these route lists requires a DSH restart: bundle patches are
         # read at startup.
         # unanimous: both angles must pass. any-blocking: only a blocker fails.
