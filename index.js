@@ -817,6 +817,10 @@ Report at most ${maxFindings} findings, worst first. Return \`pass\` only when y
  * @param ctx - Host plugin context.
  * @param rawConfig - the row config, normalized here rather than by a schema.
  */
+/** `a/b、c/d`: the models the subagent tier is allowed to choose. */
+function routeListLabel(routes) {
+  return routes.map(route => `${route.provider}/${route.model}`).join('、')
+}
 /** Collapse one value into a Markdown table cell. */
 function markdownCell(value, max = 80) {
   const text = String(value ?? '').replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim()
@@ -1654,9 +1658,10 @@ function apply(ctx, rawConfig) {
       candidates.sort((a, b) => (a.probe === 'ok' ? 0 : 1) - (b.probe === 'ok' ? 0 : 1))
 
       const healthy = candidates.filter(candidate => candidate.probe === 'ok').map(candidate => candidate.model)
+      const allowed = routeListLabel(models)
       const summary = probe
-        ? `${healthy.length}/${candidates.length} model(s) answered a real probe`
-        : `${candidates.length} authorized model(s), not probed`
+        ? `${healthy.length}/${candidates.length} model(s) answered a real probe · 子代理可选：${allowed}`
+        : `${candidates.length} authorized model(s), not probed · 子代理可选：${allowed}`
       lastProbeSummary = summary
 
       const current = {
@@ -2618,6 +2623,7 @@ function nameChild(ctx, childId, agent, title) {
 
 export { apply, inject, name }
 export const _internal = {
+  routeListLabel,
   renderLedgerMarkdown,
   rebuildIndex,
   childLabel,
